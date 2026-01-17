@@ -1,0 +1,104 @@
+# Environment files - ignore everywhere
+# Local development: Use .env files (copy from .env.example)
+# Cloud Run: Uses GCP Secret Manager (environment variables)
+# NEVER commit .env files - they contain secrets!
+.env
+.env.local
+.env.development
+.env.production
+.env.*.local
+**/.env
+**/.env.local
+**/.env.development
+**/.env.production
+
+# BUT allow .env.example templates to be committed
+!.env.example
+!**/.env.example
+
+# Shell scripts with environment variables (allowed for local dev only)
+set-local-env.sh
+set-dev-env.sh
+*-env.sh
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+# Only ignore lib/ in Python contexts (backend), not frontend/lib/
+backend/lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+venv/
+env/
+ENV/
+.venv
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.next/
+out/
+build/
+dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+# Prisma
+prisma/migrations/.migrate/
+
+# Testing
+.coverage
+.pytest_cache/
+.nyc_output/
+coverage/
+
+# Misc
+*.bak
+*.backup
+*.old
+*.bat  # Windows batch files for local development only
+

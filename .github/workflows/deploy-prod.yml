@@ -1,0 +1,253 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [production]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  GCP_PROJECT_ID: task-manager-app-480807
+  GCP_REGION: asia-south1
+  ARTIFACT_REGISTRY: asia-south1-docker.pkg.dev
+  BACKEND_REPO: task-manager-backend-prod
+  FRONTEND_REPO: task-manager-frontend-prod
+
+jobs:
+  deploy-backend:
+    name: Deploy Backend to Cloud Run (Prod)
+    runs-on: ubuntu-latest
+    outputs:
+      backend_url: ${{ steps.get-backend-url.outputs.url }}
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/734934277740/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: github-deployer@task-manager-app-480807.iam.gserviceaccount.com
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: |
+          gcloud auth configure-docker ${{ env.ARTIFACT_REGISTRY }} --quiet
+
+      - name: Validate Backend Build Context
+        working-directory: ./backend
+        run: |
+          if [ ! -f "requirements.txt" ]; then
+            echo "ERROR: requirements.txt not found in backend/" >&2
+            exit 1
+          fi
+          if [ ! -f "Dockerfile" ]; then
+            echo "ERROR: Dockerfile not found in backend/" >&2
+            exit 1
+          fi
+          echo "✓ Backend build context validated"
+
+      - name: Build Backend Docker Image
+        working-directory: ./backend
+        run: |
+          IMAGE_NAME="${{ env.ARTIFACT_REGISTRY }}/${{ env.GCP_PROJECT_ID }}/${{ env.BACKEND_REPO }}/task-manager-backend-prod:${GITHUB_SHA}"
+          docker build -t "${IMAGE_NAME}" .
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
+          echo "Built image: ${IMAGE_NAME}"
+
+      - name: Push Backend Docker Image
+        run: |
+          docker push "${IMAGE_NAME}"
+
+      - name: Deploy Backend to Cloud Run (Initial)
+        run: |
+          # Deploy backend with placeholder frontend URL (will be updated after frontend deploys)
+          gcloud run deploy task-manager-backend-prod \
+            --image "${IMAGE_NAME}" \
+            --platform managed \
+            --region ${{ env.GCP_REGION }} \
+            --allow-unauthenticated \
+            --service-account cloud-run-runtime@task-manager-app-480807.iam.gserviceaccount.com \
+            --set-secrets "DATABASE_URL=DATABASE_URL_PROD:latest,SUPABASE_JWT_SECRET=SUPABASE_JWT_SECRET_PROD:latest,REDIS_URL=REDIS_URL_PROD:latest,SUPABASE_URL=SUPABASE_URL_PROD:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY_PROD:latest,SMTP_USERNAME=SMTP_USERNAME_PROD:latest,SMTP_PASSWORD=SMTP_PASSWORD_PROD:latest,GROK_API_KEY=GROK_API_KEY_PROD:latest" \
+            --set-env-vars "NODE_ENV=production,FRONTEND_URL=https://task-manager-frontend-prod-shh6kxjxta-el.a.run.app,SMTP_HOST=smtp.gmail.com,SMTP_PORT=587,SMTP_FROM_EMAIL=AITeamTBI@gmail.com,SMTP_FROM_NAME=Task Management System,SMTP_USE_TLS=true" \
+            --project ${{ env.GCP_PROJECT_ID }}
+
+      - name: Get Backend URL
+        id: get-backend-url
+        run: |
+          BACKEND_URL=$(gcloud run services describe task-manager-backend-prod \
+            --region ${{ env.GCP_REGION }} \
+            --project ${{ env.GCP_PROJECT_ID }} \
+            --format='value(status.url)')
+          echo "url=${BACKEND_URL}" >> $GITHUB_OUTPUT
+          echo "Backend URL: ${BACKEND_URL}"
+
+  deploy-frontend:
+    name: Deploy Frontend to Cloud Run (Prod)
+    runs-on: ubuntu-latest
+    needs: deploy-backend
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/734934277740/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: github-deployer@task-manager-app-480807.iam.gserviceaccount.com
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: |
+          gcloud auth configure-docker ${{ env.ARTIFACT_REGISTRY }} --quiet
+
+      - name: Detect Frontend Root Directory
+        id: detect-frontend
+        run: |
+          # Search for frontend root by looking for next.config.js or package.json
+          FRONTEND_ROOT=""
+          
+          # First, try to find package.json recursively
+          if [ -f "frontend/package.json" ]; then
+            FRONTEND_ROOT="frontend"
+          elif [ -f "package.json" ] && [ -f "next.config.js" ]; then
+            FRONTEND_ROOT="."
+          else
+            # Search for next.config.js to identify frontend location
+            if [ -f "frontend/next.config.js" ]; then
+              FRONTEND_ROOT="frontend"
+            else
+              # Try to find next.config.js recursively (excluding node_modules)
+              FOUND_CONFIG=$(find . -name "next.config.js" -not -path "*/node_modules/*" -type f | head -n 1)
+              if [ -n "${FOUND_CONFIG}" ]; then
+                FRONTEND_ROOT=$(dirname "${FOUND_CONFIG}")
+                # Remove leading ./ if present
+                FRONTEND_ROOT="${FRONTEND_ROOT#./}"
+              fi
+            fi
+          fi
+          
+          # Validate we found something
+          if [ -z "${FRONTEND_ROOT}" ]; then
+            echo "ERROR: Could not detect frontend root directory. Expected next.config.js or package.json." >&2
+            exit 1
+          fi
+          
+          # Normalize path (remove trailing slash)
+          FRONTEND_ROOT="${FRONTEND_ROOT%/}"
+          
+          echo "root=${FRONTEND_ROOT}" >> $GITHUB_OUTPUT
+          echo "Detected frontend root: ${FRONTEND_ROOT}"
+
+      - name: Validate Frontend Build Context
+        run: |
+          FRONTEND_ROOT="${{ steps.detect-frontend.outputs.root }}"
+          
+          if [ ! -f "${FRONTEND_ROOT}/package.json" ]; then
+            echo "ERROR: package.json not found in ${FRONTEND_ROOT}/" >&2
+            exit 1
+          fi
+          
+          if [ ! -f "${FRONTEND_ROOT}/Dockerfile" ]; then
+            echo "ERROR: Dockerfile not found in ${FRONTEND_ROOT}/" >&2
+            exit 1
+          fi
+          
+          # Check for lock file (package-lock.json, pnpm-lock.yaml, or yarn.lock)
+          HAS_LOCK=false
+          if [ -f "${FRONTEND_ROOT}/package-lock.json" ] || \
+             [ -f "${FRONTEND_ROOT}/pnpm-lock.yaml" ] || \
+             [ -f "${FRONTEND_ROOT}/yarn.lock" ]; then
+            HAS_LOCK=true
+          fi
+          
+          if [ "${HAS_LOCK}" = "false" ]; then
+            echo "WARNING: No lock file found (package-lock.json, pnpm-lock.yaml, or yarn.lock)" >&2
+            echo "This may cause non-deterministic builds. Consider committing a lock file." >&2
+          fi
+          
+          echo "✓ Frontend build context validated in ${FRONTEND_ROOT}/"
+
+      - name: Validate Backend URL
+        run: |
+          BACKEND_URL="${{ needs.deploy-backend.outputs.backend_url }}"
+          if [ -z "${BACKEND_URL}" ]; then
+            echo "ERROR: Backend URL is empty. Backend deployment may have failed." >&2
+            exit 1
+          fi
+          echo "✓ Backend URL validated: ${BACKEND_URL}"
+
+      - name: Fetch Supabase Secrets from Google Secret Manager
+        id: fetch-secrets
+        run: |
+          # Fetch actual secret names from Google Secret Manager
+          # Secret names: SUPABASE_URL_PROD, SUPABASE_ANON_KEY_PROD
+          # Map to NEXT_PUBLIC_* env vars for Next.js build
+          SUPABASE_URL=$(gcloud secrets versions access latest --secret="SUPABASE_URL_PROD" --project=${{ env.GCP_PROJECT_ID }})
+          SUPABASE_ANON_KEY=$(gcloud secrets versions access latest --secret="SUPABASE_ANON_KEY_PROD" --project=${{ env.GCP_PROJECT_ID }})
+          
+          # Store as NEXT_PUBLIC_* for Docker build args
+          echo "NEXT_PUBLIC_SUPABASE_URL=${SUPABASE_URL}" >> $GITHUB_ENV
+          echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}" >> $GITHUB_ENV
+          
+          echo "✓ Fetched Supabase secrets from Google Secret Manager"
+          echo "  - SUPABASE_URL_PROD → NEXT_PUBLIC_SUPABASE_URL"
+          echo "  - SUPABASE_ANON_KEY_PROD → NEXT_PUBLIC_SUPABASE_ANON_KEY"
+
+      - name: Build Frontend Docker Image
+        run: |
+          FRONTEND_ROOT="${{ steps.detect-frontend.outputs.root }}"
+          IMAGE_NAME="${{ env.ARTIFACT_REGISTRY }}/${{ env.GCP_PROJECT_ID }}/${{ env.FRONTEND_REPO }}/task-manager-frontend-prod:${GITHUB_SHA}"
+          BACKEND_URL="${{ needs.deploy-backend.outputs.backend_url }}"
+          
+          docker build \
+            --build-arg NEXT_PUBLIC_API_BASE_URL="${BACKEND_URL}" \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="${NEXT_PUBLIC_SUPABASE_URL}" \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="${NEXT_PUBLIC_SUPABASE_ANON_KEY}" \
+            -t "${IMAGE_NAME}" \
+            -f "${FRONTEND_ROOT}/Dockerfile" \
+            "${FRONTEND_ROOT}"
+          
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
+          echo "Built image: ${IMAGE_NAME} with API URL: ${BACKEND_URL} from ${FRONTEND_ROOT}/"
+
+      - name: Push Frontend Docker Image
+        run: |
+          docker push "${IMAGE_NAME}"
+
+      - name: Deploy Frontend to Cloud Run
+        id: deploy-frontend
+        run: |
+          gcloud run deploy task-manager-frontend-prod \
+            --image "${IMAGE_NAME}" \
+            --platform managed \
+            --region ${{ env.GCP_REGION }} \
+            --allow-unauthenticated \
+            --set-env-vars "NODE_ENV=production" \
+            --project ${{ env.GCP_PROJECT_ID }}
+          
+          # Get the frontend URL for reference
+          FRONTEND_URL=$(gcloud run services describe task-manager-frontend-prod \
+            --region ${{ env.GCP_REGION }} \
+            --project ${{ env.GCP_PROJECT_ID }} \
+            --format='value(status.url)')
+          echo "Frontend URL: ${FRONTEND_URL}"
+          echo "frontend_url=${FRONTEND_URL}" >> $GITHUB_OUTPUT
+      
+      - name: Update Backend CORS Settings
+        run: |
+          # Update backend with actual frontend URL for CORS
+          FRONTEND_URL="${{ steps.deploy-frontend.outputs.frontend_url }}"
+          gcloud run services update task-manager-backend-prod \
+            --region ${{ env.GCP_REGION }} \
+            --update-env-vars "FRONTEND_URL=${FRONTEND_URL}" \
+            --project ${{ env.GCP_PROJECT_ID }}
+          echo "✓ Backend CORS updated with frontend URL: ${FRONTEND_URL}"

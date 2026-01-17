@@ -1,0 +1,42 @@
+# FastAPI and ASGI server
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+gunicorn>=21.2.0
+
+# Pydantic for settings and validation
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+email-validator>=2.1.0  # Required for pydantic EmailStr
+
+# Authentication and security
+PyJWT>=2.8.0
+python-jose[cryptography]>=3.3.0
+bcrypt>=4.1.0
+passlib[bcrypt]>=1.7.4
+
+# Database
+asyncpg>=0.29.0
+prisma>=0.11.0
+
+# Redis client
+redis>=5.0.0
+hiredis>=2.2.0
+
+# Email
+aiosmtplib>=3.0.0
+
+# Rate limiting
+slowapi>=0.1.9
+
+# HTTP client (if needed)
+httpx>=0.25.0
+
+# Supabase client
+supabase>=2.0.0
+
+# Utilities
+python-multipart>=0.0.6
+psutil>=5.9.0  # For health check memory metrics
+tzdata>=2024.1  # Timezone data for zoneinfo (required on Windows)
+
+

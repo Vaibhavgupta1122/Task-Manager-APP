@@ -1,0 +1,735 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                       String                        @id @default(uuid())
+  email                    String                        @unique
+  firstName                String
+  lastName                 String
+  employeeId               String                        @unique
+  site                     String
+  managerId                String?                       @map("manager_id")
+  secondaryManagerId       String?                       @map("secondary_manager_id")
+  roleId                   String?                       @map("role_id")
+  departmentId             String?                       @map("department_id")
+  teamId                   String?                       @map("team_id")
+  shiftId                  String?                       @map("shift_id")
+  passwordChangedAt        DateTime                      @default(now())
+  tokenVersion             Int                           @default(0) @map("token_version")
+  canCreateAccounts        Boolean                       @default(false) @map("can_create_accounts")
+  createdAt                DateTime                      @default(now())
+  updatedAt                DateTime                      @updatedAt
+  accountRequestsCreated   AccountRequest[]              @relation("UserCreatedAccountRequests")
+  accountRequestsReporting AccountRequest[]              @relation("AccountRequestReportingTo")
+  attachmentsUploaded      Attachment[]                  @relation("UserUploadedAttachments")
+  attendanceLogs           AttendanceLog[]
+  attendanceRecords        AttendanceRecord[]
+  attendancePunches        AttendancePunch[]
+  // auditLogs removed - using audit_logs_backup table managed via SQL migrations
+  candidatesCreated        Candidate[]                   @relation("UserCreatedCandidates")
+  forwardHistory           TicketForwardHistory[]        @relation("ForwardedBy")
+  receivedForwards         TicketForwardHistory[]        @relation("ForwardedTo")
+  tickets                  Ticket[]
+  ticketsCreatedOnBehalf   Ticket[]                      @relation("CreatedOnBehalfOf")
+  assignedTickets          Ticket[]                      @relation("CurrentAssignee")
+  ticketsAssigned          Ticket[]                      @relation("AssignedUser")
+  manager                  User?                         @relation("UserHierarchy", fields: [managerId], references: [id])
+  secondaryManager         User?                         @relation("UserSecondaryHierarchy", fields: [secondaryManagerId], references: [id])
+  subordinates             User[]                        @relation("UserHierarchy")
+  secondarySubordinates    User[]                        @relation("UserSecondaryHierarchy")
+  role                     Role?                         @relation(fields: [roleId], references: [id])
+  department               Department?                   @relation(fields: [departmentId], references: [id])
+  team                     Team?                         @relation(fields: [teamId], references: [id])
+  shift                    Shift?                        @relation(fields: [shiftId], references: [id])
+  attendanceCorrections    AttendanceCorrectionRequest[] @relation("UserAttendanceCorrections")
+  requestedCorrections     AttendanceCorrectionRequest[] @relation("UserRequestedCorrections")
+  reviewedCorrections      AttendanceCorrectionRequest[] @relation("UserReviewedCorrections")
+  leaveBalances            LeaveBalance[]
+  leaveRequests            LeaveRequest[]
+  reviewedLeaveRequests    LeaveRequest[]               @relation("UserReviewedLeaveRequests")
+  notifications            Notification[]
+  projectsCreated          Project[]                    @relation("UserCreatedProjects")
+  projectManagers           ProjectManager[]             @relation("UserProjectManagers")
+  projectTeamManagers       ProjectTeam[]               @relation("UserProjectTeamManagers")
+  projectTeams              ProjectTeam[]                @relation("UserProjectTeams")
+  projectAuditLogs          ProjectAuditLog[]            @relation("UserProjectAuditLogs")
+  ticketLifecycleEvents     TicketLifecycleEvent[]       @relation("UserTicketLifecycleEvents")
+  ticketOwners              TicketOwner[]                @relation("UserTicketOwners")
+
+  @@index([managerId])
+  @@index([secondaryManagerId])
+  @@index([email])
+  @@index([employeeId])
+  @@index([site])
+  @@index([departmentId])
+  @@index([teamId])
+  @@map("users")
+}
+
+model Role {
+  id    String @id @default(uuid())
+  name  String @unique
+  users User[]
+
+  @@map("roles")
+}
+
+model Ticket {
+  id                   String                   @id @default(uuid())
+  ticketId             String?                  @unique @map("ticket_id")
+  title                String
+  description          String?
+  taskName             String?                  @map("task_name")
+  dailyTaskType        String?                  @map("daily_task_type")
+  employeeId           String
+  employeeName         String
+  site                 String
+  severity             Severity                 @default(P4)
+  severitySource       SeveritySource           @default(SYSTEM) @map("severity_source")
+  severityReason       String?                  @map("severity_reason")
+  severityScore        Int?                     @map("severity_score")
+  impact               Impact                   @default(INFORMATIONAL)
+  urgency              Urgency                  @default(NORMAL)
+  responseTime         String?
+  resolution           String?
+  ticketState          TicketState              @default(OPEN)
+  status               Status                   @default(OPEN)
+  taskOwner            String
+  ipAddress            String?
+  ticketAnalysis       String?
+  createdAt            DateTime                 @default(now())
+  createdOn            DateTime?                @map("created_on")
+  updatedAt            DateTime                 @updatedAt
+  createdById          String
+  createdOnBehalfOfId  String?                  @map("created_on_behalf_of_id")
+  departmentId         String?                  @map("department_id")
+  assignedTeamId       String?                  @map("assigned_team_id")
+  assignedUserId       String                   @map("assigned_user_id")
+  ownerApprovalPending Boolean                  @default(false)
+  currentAssigneeId    String?                  @map("current_assignee")
+  forwardMessage       String?                  @map("forward_message")
+  estimatedDays        Int?                     @map("estimated_days")
+  autoDeadline         DateTime?                @map("auto_deadline")
+  isOverdue            Boolean                  @default(false) @map("is_overdue")
+  isReopened           Boolean                  @default(false) @map("is_reopened")
+  originalAssigneeApproved Boolean              @default(false) @map("original_assignee_approved")
+  creatorApproved      Boolean                  @default(false) @map("creator_approved")
+  projectId            String?                  @map("project_id")
+  searchVector         Unsupported("tsvector")? @map("search_vector")
+  attachments          Attachment[]
+  // auditLogs removed - using audit_logs_backup table managed via SQL migrations
+  forwardHistory       TicketForwardHistory[]
+  lifecycleEvents      TicketLifecycleEvent[]
+  notifications        Notification[]
+  owners               TicketOwner[]
+  project              Project?                 @relation(fields: [projectId], references: [id])
+  createdBy            User                     @relation(fields: [createdById], references: [id])
+  createdOnBehalfOf    User?                    @relation("CreatedOnBehalfOf", fields: [createdOnBehalfOfId], references: [id])
+  assignedUser         User                     @relation("AssignedUser", fields: [assignedUserId], references: [id])
+  currentAssignee      User?                    @relation("CurrentAssignee", fields: [currentAssigneeId], references: [id])
+  department           Department?              @relation(fields: [departmentId], references: [id])
+  assignedTeam         Team?                    @relation(fields: [assignedTeamId], references: [id])
+  blockedBy            Ticket[]                 @relation("TicketDependencies")
+  blocking             Ticket[]                 @relation("TicketDependencies")
+
+  @@index([searchVector], map: "tickets_search_idx", type: Gin)
+  @@index([taskOwner])
+  @@index([createdById])
+  @@index([createdOnBehalfOfId])
+  @@index([currentAssigneeId])
+  @@index([status])
+  @@index([severity])
+  @@index([ticketState])
+  @@index([createdAt])
+  @@index([departmentId])
+  @@index([assignedTeamId])
+  @@index([assignedUserId])
+  @@index([autoDeadline])
+  @@index([isOverdue])
+  @@index([projectId])
+  @@map("tickets")
+}
+
+model TicketOwner {
+  id        String   @id @default(uuid())
+  ticketId  String   @map("ticket_id")
+  userId    String   @map("user_id")
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at")
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user      User     @relation("UserTicketOwners", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, userId])
+  @@index([ticketId])
+  @@index([userId])
+  @@map("ticket_owners")
+}
+
+model Department {
+  id      String   @id @default(uuid())
+  name    String   @unique
+  code    String   @unique
+  teams   Team[]
+  tickets Ticket[]
+  users   User[]
+  projects Project[]
+
+  @@map("departments")
+}
+
+model Team {
+  id           String     @id @default(uuid())
+  name         String
+  departmentId String     @map("department_id")
+  department   Department @relation(fields: [departmentId], references: [id])
+  tickets      Ticket[]
+  users        User[]
+
+  @@unique([name, departmentId])
+  @@map("teams")
+}
+
+// AuditLog model removed - using raw SQL migrations for audit_logs_backup table
+// The audit_logs_backup table is managed via SQL migrations, not Prisma
+// This keeps the schema flexible and allows for immutable audit logging
+
+model TicketForwardHistory {
+  id              String   @id @default(uuid())
+  ticketId        String   @map("ticket_id")
+  forwardedBy     String   @map("forwarded_by")
+  forwardedTo     String   @map("forwarded_to")
+  message         String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  forwardedByUser User     @relation("ForwardedBy", fields: [forwardedBy], references: [id], map: "ticket_forward_history_forwardedBy_fkey")
+  forwardedToUser User     @relation("ForwardedTo", fields: [forwardedTo], references: [id], map: "ticket_forward_history_forwardedTo_fkey")
+  ticket          Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade, map: "ticket_forward_history_ticketId_fkey")
+
+  @@index([ticketId])
+  @@index([forwardedBy])
+  @@index([forwardedTo])
+  @@index([createdAt])
+  @@map("ticket_forward_history")
+}
+
+model TicketLifecycleEvent {
+  id                String   @id @default(uuid())
+  ticketId          String   @map("ticket_id")
+  eventType         String   @map("event_type")
+  userId            String   @map("user_id")
+  oldStatus         String?  @map("old_status")
+  newStatus         String?  @map("new_status")
+  oldAssigneeId     String?  @map("old_assignee_id")
+  newAssigneeId     String?  @map("new_assignee_id")
+  oldDepartmentId   String?  @map("old_department_id")
+  newDepartmentId   String?  @map("new_department_id")
+  oldPriority       String?  @map("old_priority")
+  newPriority       String?  @map("new_priority")
+  reason            String?
+  metadata          String?  // JSON string for additional data
+  createdAt         DateTime @default(now()) @map("created_at")
+  ticket            Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user              User     @relation("UserTicketLifecycleEvents", fields: [userId], references: [id])
+
+  @@index([ticketId])
+  @@index([userId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("ticket_lifecycle_events")
+}
+
+model AttendanceLog {
+  id              String    @id @default(uuid())
+  userId          String
+  sessionId       String    @unique
+  loginAt         DateTime  @default(now())
+  logoutAt        DateTime?
+  loginIp         String?
+  logoutIp        String?
+  loginUserAgent  String?
+  logoutUserAgent String?
+  createdAt       DateTime  @default(now())
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, loginAt])
+  @@map("attendance_logs")
+}
+
+model Attachment {
+  id           String      @id @default(dbgenerated("(gen_random_uuid())::text"))
+  ticketId     String?     @map("ticket_id")
+  uploadedById String?     @map("uploaded_by")
+  filename     String
+  contentType  String?     @map("content_type")
+  sizeBytes    BigInt?     @map("size_bytes")
+  storagePath  String      @map("storage_path")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  ticket       Ticket?     @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploadedBy   User?       @relation("UserUploadedAttachments", fields: [uploadedById], references: [id])
+  candidates   Candidate[]
+
+  @@index([ticketId])
+  @@index([uploadedById])
+  @@map("attachments")
+}
+
+model Candidate {
+  id                 String      @id @default(dbgenerated("(gen_random_uuid())::text"))
+  fullName           String      @map("full_name")
+  email              String?
+  phone              String?
+  resumeAttachmentId String?     @map("resume_attachment_id")
+  profileData        Json        @default("{}") @map("profile_data")
+  createdById        String?     @map("created_by")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy          User?       @relation("UserCreatedCandidates", fields: [createdById], references: [id])
+  resumeAttachment   Attachment? @relation(fields: [resumeAttachmentId], references: [id])
+
+  @@index([createdById])
+  @@index([resumeAttachmentId])
+  @@map("candidates")
+}
+
+model AccountRequest {
+  id             String     @id @default(dbgenerated("(gen_random_uuid())::text"))
+  name           String
+  empCode        String     @unique @map("emp_code")
+  departmentCode String     @map("department_code")
+  designation    String
+  headCount      Int        @map("head_count")
+  reportingToId  String?    @map("reporting_to_id")
+  ipAddress      String?    @map("ip_address")
+  createdById    String     @map("created_by")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  department     department
+  createdBy      User       @relation("UserCreatedAccountRequests", fields: [createdById], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_account_requests_created_by")
+  reportingTo    User?      @relation("AccountRequestReportingTo", fields: [reportingToId], references: [id], onUpdate: NoAction, map: "fk_account_requests_reporting_to")
+
+  @@index([createdById], map: "idx_account_requests_created_by")
+  @@index([department], map: "idx_account_requests_department")
+  @@index([empCode], map: "idx_account_requests_emp_code")
+  @@index([reportingToId], map: "idx_account_requests_reporting_to")
+  @@map("account_requests")
+}
+
+model DepartmentCodeCounter {
+  id         String     @id @default(dbgenerated("(gen_random_uuid())::text"))
+  department department @unique
+  lastNumber Int        @default(0) @map("last_number")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("department_code_counters")
+}
+
+model Shift {
+  id                String             @id @default(uuid())
+  name              String
+  startTime         String             @map("start_time") // Format: "HH:mm" (e.g., "09:00")
+  endTime           String             @map("end_time") // Format: "HH:mm" (e.g., "18:00")
+  breakDuration     Int                @default(60) @map("break_duration") // Break duration in minutes
+  gracePeriod       Int                @default(15) @map("grace_period") // Grace period in minutes for late arrival
+  halfDayThreshold  Float              @default(4.0) @map("half_day_threshold") // Hours required for half-day
+  fullDayThreshold  Float              @default(8.0) @map("full_day_threshold") // Hours required for full-day
+  isActive          Boolean            @default(true) @map("is_active")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  users             User[]
+  attendanceRecords AttendanceRecord[]
+
+  @@map("shifts")
+}
+
+model AttendanceRecord {
+  id                String           @id @default(uuid())
+  userId            String           @map("user_id")
+  shiftId           String?          @map("shift_id")
+  date              DateTime         @db.Date
+  clockIn           DateTime?        @map("clock_in")
+  clockOut          DateTime?        @map("clock_out")
+  status            AttendanceStatus @default(PRESENT)
+  hoursWorked       Float?           @map("hours_worked")
+  lateMinutes       Int?             @default(0) @map("late_minutes")
+  earlyLeaveMinutes Int?             @default(0) @map("early_leave_minutes")
+  overtimeMinutes   Int?             @default(0) @map("overtime_minutes")
+  lossOfPay         Float?           @default(0) @map("loss_of_pay")
+  remarks           String?
+  isRegularized     Boolean          @default(false) @map("is_regularized")
+  regularizedBy     String?          @map("regularized_by")
+  regularizedAt     DateTime?        @map("regularized_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shift             Shift?           @relation(fields: [shiftId], references: [id])
+  punches           AttendancePunch[]
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@index([date])
+  @@index([status])
+  @@map("attendance_records")
+}
+
+// Raw attendance punches - future-ready for geo-tagging, biometric devices
+model AttendancePunch {
+  id                String           @id @default(uuid())
+  attendanceRecordId String          @map("attendance_record_id")
+  userId            String           @map("user_id")
+  punchType         PunchType        @map("punch_type") // IN or OUT
+  punchTime         DateTime         @map("punch_time")
+  deviceType        DeviceType?      @default(WEB) @map("device_type")
+  ipAddress         String?          @map("ip_address")
+  userAgent         String?          @map("user_agent")
+  latitude          Float?           // Future: GPS coordinates
+  longitude         Float?           // Future: GPS coordinates
+  locationName      String?          @map("location_name") // Future: Location name from GPS
+  isVerified        Boolean          @default(true) @map("is_verified") // Future: Face recognition verification
+  metadata          Json?           @default("{}") // Future: Biometric data, device info, etc.
+  createdAt         DateTime         @default(now()) @map("created_at")
+  attendanceRecord  AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, punchTime])
+  @@index([attendanceRecordId])
+  @@index([punchType])
+  @@map("attendance_punches")
+}
+
+enum PunchType {
+  IN
+  OUT
+}
+
+enum DeviceType {
+  WEB
+  MOBILE
+  BIOMETRIC
+  CARD_READER
+  API
+}
+
+// Configurable attendance policies
+model AttendancePolicy {
+  id                    String   @id @default(uuid())
+  name                  String   @unique
+  description           String?
+  gracePeriod           Int      @default(15) @map("grace_period") // Minutes
+  halfDayThreshold      Float    @default(4.0) @map("half_day_threshold") // Hours
+  fullDayThreshold      Float    @default(8.0) @map("full_day_threshold") // Hours
+  maxLateMinutes        Int?     @map("max_late_minutes") // Auto-mark absent if late beyond this
+  requireBothPunches    Boolean  @default(true) @map("require_both_punches")
+  allowMultiplePunches  Boolean  @default(false) @map("allow_multiple_punches") // Multiple IN/OUT per day
+  autoCalculateOvertime Boolean  @default(false) @map("auto_calculate_overtime")
+  overtimeThreshold     Float?   @map("overtime_threshold") // Hours after which overtime starts
+  isActive              Boolean  @default(true) @map("is_active")
+  appliesToShiftIds     String[] @default([]) @map("applies_to_shift_ids") // Empty = applies to all
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("attendance_policies")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LATE
+  EARLY_LEAVE
+  ON_LEAVE
+  SINGLE_PUNCH_ABSENT
+  OVERTIME
+  MISSING_PUNCH
+}
+
+model AttendanceCorrectionRequest {
+  id                String                  @id @default(uuid())
+  userId            String                  @map("user_id")
+  requestedById     String                  @map("requested_by_id")
+  date              DateTime                @db.Date
+  requestedClockIn  DateTime?               @map("requested_clock_in")
+  requestedClockOut DateTime?               @map("requested_clock_out")
+  reason            String
+  status            CorrectionRequestStatus @default(PENDING)
+  reviewedById      String?                 @map("reviewed_by_id")
+  reviewedAt        DateTime?               @map("reviewed_at")
+  remarks           String?
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @updatedAt @map("updated_at")
+  user              User                    @relation("UserAttendanceCorrections", fields: [userId], references: [id], onDelete: Cascade)
+  requestedBy       User                    @relation("UserRequestedCorrections", fields: [requestedById], references: [id], onDelete: Cascade)
+  reviewedBy        User?                   @relation("UserReviewedCorrections", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([requestedById])
+  @@index([reviewedById])
+  @@index([status])
+  @@index([date])
+  @@map("attendance_correction_requests")
+}
+
+enum CorrectionRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model LeaveBalance {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  leaveType      LeaveType @map("leave_type")
+  totalAllocated Int       @default(0) @map("total_allocated")
+  accrued        Int       @default(0)
+  taken          Int       @default(0)
+  available      Int       @default(0)
+  year           Int
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, leaveType, year])
+  @@index([userId, year])
+  @@map("leave_balances")
+}
+
+enum LeaveType {
+  ANNUAL
+  CASUAL
+  SICK
+}
+
+model LeaveRequest {
+  id              String                @id @default(uuid())
+  userId          String                @map("user_id")
+  leaveType       LeaveType             @map("leave_type")
+  startDate       DateTime              @db.Date @map("start_date")
+  endDate         DateTime              @db.Date @map("end_date")
+  isHalfDay       Boolean               @default(false) @map("is_half_day")
+  halfDayType     HalfDayType?          @map("half_day_type")
+  reason          String
+  status          LeaveRequestStatus    @default(PENDING)
+  reviewedById    String?               @map("reviewed_by_id")
+  reviewedAt      DateTime?             @map("reviewed_at")
+  remarks         String?
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy      User?                 @relation("UserReviewedLeaveRequests", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, startDate])
+  @@index([userId])
+  @@index([reviewedById])
+  @@index([status])
+  @@index([startDate])
+  @@index([endDate])
+  @@index([leaveType])
+  @@map("leave_requests")
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum HalfDayType {
+  FIRST_HALF
+  SECOND_HALF
+}
+
+enum Severity {
+  P1
+  P2
+  P3
+  P4
+}
+
+enum SeveritySource {
+  SYSTEM
+  RULE_ENGINE
+  MANUAL_OVERRIDE
+}
+
+enum Impact {
+  SERVICE_DOWN
+  MULTIPLE_USERS
+  SINGLE_USER
+  INFORMATIONAL
+}
+
+enum Urgency {
+  IMMEDIATE
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum TicketState {
+  OPEN
+  CLOSE
+}
+
+enum Status {
+  OPEN
+  IN_PROGRESS
+  WAITING
+  ON_HOLD
+  RESOLVED
+  CLOSED
+  IN_REVIEW
+  COMPLETED
+  REOPENED
+}
+
+enum department {
+  DATABASE_ADMINISTRATOR
+  OPERATIONS
+  DIGITAL_MARKETING
+  AI_DEPARTMENT
+  TRAINING_AND_DEVELOPMENT
+  HR_DEPARTMENT
+  TECHBERRY_SALES
+  TIRONATION_SALES
+  ADMIN
+}
+
+model SystemFlag {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("system_flags")
+}
+
+model Notification {
+  id        String             @id @default(uuid())
+  userId    String             @map("user_id")
+  ticketId  String?            @map("ticket_id")
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean            @default(false) @map("is_read")
+  emailSent Boolean            @default(false) @map("email_sent")
+  createdAt DateTime           @default(now()) @map("created_at")
+  readAt    DateTime?          @map("read_at")
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket    Ticket?            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+  @@index([ticketId])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  TICKET_CREATED
+  TICKET_ALLOCATED
+  TICKET_REOPENED
+  TICKET_UPDATED
+  STATUS_CHANGED
+  SEVERITY_ESCALATED
+  COMMENT_ADDED
+  TICKET_CLOSED
+  TICKET_COMPLETED
+  PASSWORD_EXPIRY_WARNING
+  PROJECT_JOIN_REQUEST
+  PROJECT_APPROVED
+  PROJECT_REJECTED
+}
+
+enum ProjectStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  ARCHIVED
+}
+
+model Project {
+  id          String           @id @default(uuid())
+  name        String
+  description String?
+  departmentId String           @map("department_id")
+  createdById  String           @map("created_by")
+  status      ProjectStatus     @default(PENDING_APPROVAL)
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  department  Department        @relation(fields: [departmentId], references: [id])
+  createdBy   User              @relation("UserCreatedProjects", fields: [createdById], references: [id])
+  managers    ProjectManager[]
+  teams       ProjectTeam[]
+  tickets     Ticket[]
+  auditLogs   ProjectAuditLog[]
+
+  @@index([departmentId])
+  @@index([createdById])
+  @@index([status])
+  @@index([createdAt])
+  @@map("projects")
+}
+
+model ProjectManager {
+  id            String          @id @default(uuid())
+  projectId     String          @map("project_id")
+  managerId     String          @map("manager_id")
+  approvalStatus String         @default("PENDING") @map("approval_status")
+  approvedAt    DateTime?       @map("approved_at")
+  approvedBy    String?         @map("approved_by")
+  ipAddress     String?         @map("ip_address")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+  project       Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  manager       User            @relation("UserProjectManagers", fields: [managerId], references: [id])
+
+  @@unique([projectId, managerId])
+  @@index([projectId])
+  @@index([managerId])
+  @@index([approvalStatus])
+  @@map("project_managers")
+}
+
+model ProjectTeam {
+  id            String    @id @default(uuid())
+  projectId     String    @map("project_id")
+  managerId     String    @map("manager_id")
+  userId        String    @map("user_id")
+  approvalStatus String   @default("PENDING") @map("approval_status")
+  approvedAt    DateTime? @map("approved_at")
+  approvedBy    String?   @map("approved_by")
+  ipAddress     String?   @map("ip_address")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  manager       User      @relation("UserProjectTeamManagers", fields: [managerId], references: [id])
+  user          User      @relation("UserProjectTeams", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([managerId])
+  @@index([userId])
+  @@index([approvalStatus])
+  @@map("project_teams")
+}
+
+model ProjectAuditLog {
+  id        String   @id @default(uuid())
+  projectId String   @map("project_id")
+  action    String
+  actorId   String   @map("actor_id")
+  timestamp DateTime @default(now())
+  ipAddress String?  @map("ip_address")
+  metadata  String?  // JSON string for additional data
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actor     User     @relation("UserProjectAuditLogs", fields: [actorId], references: [id])
+
+  @@index([projectId])
+  @@index([actorId])
+  @@index([timestamp])
+  @@index([action])
+  @@map("project_audit_logs")
+}
